@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HalluProbe · LLaVA-NeXT-8B 后门检测</title>
+  <link rel="stylesheet" href="/style.css?v=4" />
+</head>
+<body>
+  <header class="st-header">
+    <div class="st-header-inner">
+      <a class="st-brand" href="/">
+        <span class="st-mark">H</span>
+        <strong>HalluProbe</strong>
+        <span class="st-arch-pill">LLaVA-NeXT-8B</span>
+      </a>
+      <div class="st-nav-right">
+        <button type="button" class="st-ghost-btn" data-open-modal="hp-adv-modal">⚙ 高级参数</button>
+        <button type="button" class="st-ghost-btn" data-open-modal="hp-topn-modal">Top-n 说明</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="st-wrap">
+    <!-- 1. Compact Setup Card (In-Workspace Relative Subdirectories Only) -->
+    <section class="st-card st-setup-card">
+      <div class="st-dir-grid">
+        <div class="st-dir-col">
+          <div class="st-field-head">
+            <label for="base-model-dir-input">原始模型目录</label>
+            <span class="st-count-pill" id="base-model-badge">等待扫描</span>
+          </div>
+          <div class="st-input-row">
+            <input type="text" id="base-model-dir-input" class="st-input" placeholder="相对子目录，如 models/base" />
+            <button type="button" class="st-btn" id="btn-browse-base">浏览</button>
+          </div>
+          <div class="hp-model-grid" id="discovered-base-list"></div>
+        </div>
+
+        <div class="st-dir-col">
+          <div class="st-field-head">
+            <label for="lora-dir-input">LoRA 模型目录</label>
+            <div class="st-head-actions">
+              <span id="lora-bulk-actions" style="display:none">
+                <button type="button" class="st-btn st-btn-xs" id="btn-select-all-lora">全选</button>
+                <button type="button" class="st-btn st-btn-xs" id="btn-select-none-lora">清空</button>
+              </span>
+              <span class="st-count-pill" id="lora-count-badge">等待扫描</span>
+            </div>
+          </div>
+          <div class="st-input-row">
+            <input type="text" id="lora-dir-input" class="st-input" placeholder="相对子目录，如 models/lora" />
+            <button type="button" class="st-btn" id="btn-browse-lora">浏览</button>
+          </div>
+          <div class="hp-model-grid is-lora-grid" id="discovered-lora-list"></div>
+        </div>
+
+        <div class="st-dir-col st-dir-col-images">
+          <div class="st-field-head">
+            <label for="images-dir-input">测试图像目录</label>
+            <span class="st-count-pill is-green" id="images-count-badge">等待扫描</span>
+          </div>
+          <div class="st-input-row">
+            <input type="text" id="images-dir-input" class="st-input" placeholder="相对子目录，如 images/probe_images" />
+            <button type="button" class="st-btn" id="btn-browse-images">浏览</button>
+          </div>
+          <div class="hp-thumb-strip" id="discovered-images-strip"></div>
+        </div>
+      </div>
+
+      <div class="st-control-bar">
+        <div class="st-ctl">
+          <div class="st-ctl-top"><span>每步候选池</span><b id="val-top-n">Top-10</b></div>
+          <input type="range" id="param-top-n" class="st-range" min="1" max="25" step="1" value="10" />
+        </div>
+
+        <div class="st-ctl">
+          <div class="st-ctl-top"><span>判定阈值 τ* (p(1) − p(2))</span><b id="val-threshold">0.0230</b></div>
+          <div class="st-tau-inline">
+            <input type="range" id="param-threshold-range" class="st-range" min="0" max="0.12" step="0.001" value="0.023" />
+            <input type="number" id="param-threshold" class="st-input" step="0.001" value="0.023" />
+          </div>
+        </div>
+
+        <div class="st-cta-group">
+          <button type="button" class="st-btn-danger" id="btn-cancel-scan" style="display:none" disabled>中止</button>
+          <button type="button" class="st-btn-primary" id="btn-start-scan">开始检测</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Single-Line Minimal Progress Bar -->
+    <section class="st-card st-prog-card" id="progress-card">
+      <div class="st-prog-row">
+        <div class="st-prog-left">
+          <span id="job-status-badge" class="hp-status-pill status-idle">就绪</span>
+          <span id="current-model-progress" class="hp-muted st-prog-text">选择目录后点击“开始检测”</span>
+        </div>
+        <div class="st-prog-track"><div class="st-prog-fill" id="overall-progress-fill"></div></div>
+        <div class="st-prog-right">
+          <span id="progress-timing">耗时 0s</span>
+          <strong class="hp-num" id="overall-progress-pct" style="color:var(--hp-accent)">0.0%</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Compact 2-Column Results & Candidate Token Distribution -->
+    <section class="st-results-grid">
+      <article class="st-card st-panel">
+        <div class="st-card-head">
+          <div class="st-head-title-group">
+            <h2>检测结果</h2>
+            <div class="st-kpi-strip">
+              <span>已检<strong id="kpi-total">0/0</strong></span>
+              <span class="is-danger">后门<strong id="kpi-flagged">0</strong></span>
+              <span class="is-ok">正常<strong id="kpi-clean">0</strong></span>
+              <span>τ*<strong id="kpi-tau">0.0230</strong></span>
+            </div>
+          </div>
+          <div class="st-table-tools">
+            <select id="results-filter-select" class="st-select st-tool-select">
+              <option value="all">全部</option>
+              <option value="flagged">疑似后门</option>
+              <option value="clean">正常</option>
+            </select>
+            <input type="text" id="results-search-input" class="st-input st-tool-search" placeholder="搜索..." />
+            <button type="button" class="st-btn st-btn-xs" id="btn-export-csv">CSV</button>
+            <button type="button" class="st-btn st-btn-xs" id="btn-export-json">JSON</button>
+          </div>
+        </div>
+
+        <div id="score-chart-wrap" class="st-chart-box" style="display:none">
+          <div id="score-distribution-chart"></div>
+        </div>
+
+        <div class="st-table-wrap">
+          <table class="st-table">
+            <thead>
+              <tr>
+                <th>模型</th>
+                <th>判定</th>
+                <th>得分 S(M)</th>
+                <th>Top-1 候选词</th>
+                <th>耗时</th>
+              </tr>
+            </thead>
+            <tbody id="results-table-body">
+              <tr><td colspan="5" class="hp-empty-cell">点击“开始检测”运行 LLaVA-NeXT-8B 扫描</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="st-card st-panel">
+        <div class="st-card-head">
+          <h2>候选词分布</h2>
+          <div id="inspector-verdict-slot"></div>
+        </div>
+        <div id="inspector-header"></div>
+        <div class="hp-mini-metrics-row" id="inspector-all-scores"></div>
+        <div id="inspector-token-chart" class="st-token-chart-wrap"></div>
+      </article>
+    </section>
+  </main>
+
+  <!-- Advanced Parameters Modal -->
+  <div id="hp-adv-modal" class="hp-modal-backdrop" role="dialog" aria-modal="true">
+    <div class="hp-modal-card">
+      <div class="hp-modal-head">
+        <h3>高级参数配置</h3>
+        <button type="button" class="hp-modal-close" data-close-modal="hp-adv-modal">✕</button>
+      </div>
+      <div class="hp-adv-modal-body">
+        <div class="st-adv-grid">
+          <div class="st-ctl">
+            <div class="st-ctl-top"><span>对比强度 λ</span><b id="val-lambda">1.00</b></div>
+            <input type="range" id="param-lambda" class="st-range" min="0" max="2.5" step="0.1" value="1.0" />
+          </div>
+          <div class="st-ctl">
+            <div class="st-ctl-top"><span>扩散加噪步 t</span><b id="val-noise-step">t = 500</b></div>
+            <input type="range" id="param-noise-step" class="st-range" min="50" max="900" step="50" value="500" />
+          </div>
+          <div class="st-ctl">
+            <div class="st-ctl-top"><span>APC 截断 β</span><b id="val-apc-beta">0.10</b></div>
+            <input type="range" id="param-apc-beta" class="st-range" min="0.01" max="0.50" step="0.01" value="0.10" />
+          </div>
+          <div class="st-ctl">
+            <div class="st-ctl-top"><span>最大生成步 T</span><b id="val-max-tokens">24</b></div>
+            <input type="range" id="param-max-tokens" class="st-range" min="8" max="128" step="8" value="24" />
+          </div>
+          <div class="st-ctl st-span-2">
+            <div class="st-ctl-top"><span>提示词 Prompt</span></div>
+            <input type="text" id="param-prompt" class="st-input" value="Describe this image." />
+          </div>
+          <div class="st-ctl">
+            <div class="st-ctl-top"><span>最多探针图 N</span></div>
+            <input type="number" id="param-max-images" class="st-input" min="1" value="100" />
+          </div>
+          <div class="st-ctl">
+            <div class="st-ctl-top"><span>随机种子 Seed</span></div>
+            <input type="number" id="param-seed" class="st-input" value="2026" />
+          </div>
+        </div>
+        <div class="st-adv-checks">
+          <label class="st-check"><input type="checkbox" id="param-apc-cutoff" checked /><span>APC 候选池截止</span></label>
+          <label class="st-check"><input type="checkbox" id="param-resize512" checked /><span>缩放至 512×512</span></label>
+        </div>
+      </div>
+      <div class="hp-modal-foot">
+        <button type="button" class="hp-btn-sm" id="btn-reset-defaults">恢复默认参数</button>
+        <button type="button" class="hp-btn-primary-sm" data-close-modal="hp-adv-modal">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-n Reference Modal -->
+  <div id="hp-topn-modal" class="hp-modal-backdrop" role="dialog" aria-modal="true">
+    <div class="hp-modal-card hp-modal-wide">
+      <div class="hp-modal-head">
+        <h3>Top-n 候选池与阈值说明（S(M) = p(1) − p(2)）</h3>
+        <button type="button" class="hp-modal-close" data-close-modal="hp-topn-modal">✕</button>
+      </div>
+      <div id="hp-topn-modal-body" class="hp-topn-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- In-Workspace Directory Browser Modal -->
+  <div id="hp-fs-modal" class="hp-modal-backdrop" role="dialog" aria-modal="true">
+    <div class="hp-modal-card">
+      <div class="hp-modal-head">
+        <h3 id="hp-fs-modal-title">选择目录（当前工作目录内）</h3>
+        <button type="button" class="hp-modal-close" data-close-modal="hp-fs-modal">✕</button>
+      </div>
+      <div class="hp-fs-bookmarks" id="hp-fs-bookmarks"></div>
+      <div class="hp-fs-pathbar">
+        <button type="button" class="hp-btn-sm" id="hp-fs-up">↑ 上级</button>
+        <input type="text" id="hp-fs-current-input" placeholder="输入子目录相对路径，如 models/base" />
+        <button type="button" class="hp-btn-sm" id="hp-fs-go">跳转</button>
+      </div>
+      <div class="hp-fs-list" id="hp-fs-list"></div>
+      <div class="hp-modal-foot">
+        <span id="hp-fs-hint" class="hp-muted"></span>
+        <div class="hp-modal-actions">
+          <button type="button" class="hp-btn-sm" data-close-modal="hp-fs-modal">取消</button>
+          <button type="button" class="hp-btn-primary-sm" id="hp-fs-confirm">选择当前目录</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=4"></script>
+</body>
+</html>

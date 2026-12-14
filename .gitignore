@@ -1,0 +1,25 @@
+# Python & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Large model weights & LoRA checkpoints (keep folder placeholders)
+models/base/*
+!models/base/.gitkeep
+models/lora/*
+!models/lora/.gitkeep
+*.safetensors
+*.bin
+*.pt
+
+# Local probe datasets (keep folder placeholder)
+images/probe_images/*
+!images/probe_images/.gitkeep
+
+# Runtime logs & exported reports
+*.log
+results*.json
+results*.csv
+outputs/
+.DS_Store
